@@ -4,7 +4,7 @@ import { CONFIG_FILES, configPackage, playPackage, playUrl } from "./playstore";
 import type { CategoryId } from "./categories";
 import { githubToken } from "./auth";
 import { cacheGet, cacheSet } from "./diskcache";
-import { PLATFORMS, PLATFORM_ORDER, type PlatformId, platformsFromAssets } from "./platforms";
+import { PLATFORMS, PLATFORM_ORDER, type PlatformId, assetMatches, platformsFromAssets } from "./platforms";
 
 const API = "https://api.github.com";
 // Always on: app pages are cached statically on every host, and Next fails a cached page with a 500 if any fetch it makes uses "no-store".
@@ -149,12 +149,14 @@ async function search(q: string, perPage: number, page = 1, licensedOnly = true)
   return licensedOnly ? apps.filter(isOpen) : apps;
 }
 
-const JUNK = /(source|src|debug|sha\d*|checksum|\.sig|\.asc|\.sbom|\.blockmap|\.yml|\.txt|\.json)/i;
+// Debug/symbol terms only count as a filename qualifier ("-symbols", "-pdb"),
+// and attestation/provenance only as a metadata suffix, so real downloads
+// named "symbol-editor-windows.zip", "appdb.exe" or "Provenance.ipa" survive.
+const JUNK = /(source|src|sha\d*|checksum|\.sig|\.asc|\.sbom|\.blockmap|\.yml|\.txt|\.json)|(?:^|[-._])(?:debug|symbols|pdb)(?=[-._]|$)|[-._](?:attestation|provenance)(?:\.[a-z0-9]+)?$/i;
 
 /** Best release file for a platform (skips checksums, sources, debug builds). */
 export function pickAsset(assets: Asset[], id: PlatformId): Asset | undefined {
-  const re = PLATFORMS[id].asset;
-  const matches = (a: Asset) => re.test(a.name) && !JUNK.test(a.name);
+  const matches = (a: Asset) => assetMatches(id, a.name) && !JUNK.test(a.name);
   // Prefer a general Linux download over a distro-specific Alpine package.
   return (id === "linux" ? assets.find((a) => matches(a) && !/\.apk$/i.test(a.name)) : undefined)
     ?? assets.find(matches);
